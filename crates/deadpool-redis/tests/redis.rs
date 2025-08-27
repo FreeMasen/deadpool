@@ -191,3 +191,46 @@ async fn test_recycled_with_watch() {
         );
     }
 }
+
+#[tokio::test]
+async fn test_not_recycled() {
+    let pool = create_pool();
+    pool.resize(1);
+    assert_eq!(pool.status().max_size, 1);
+    let first_client_id = {
+        let mut conn = pool.get().await.unwrap();
+
+        let client_id = cmd("CLIENT")
+            .arg("ID")
+            .query_async::<i64>(&mut conn)
+            .await
+            .unwrap();
+        let resp = cmd("CLIENT")
+            .arg("KILL")
+            .arg("ID")
+            .arg(client_id)
+            .arg("SKIPME")
+            .arg("no")
+            .query_async::<i64>(&mut conn)
+            .await
+            .unwrap();
+        assert_eq!(1, resp);
+        client_id
+    };
+    let after_status = dbg!(pool.status());
+    // assert_eq!(after_status.max_size, 1);
+    // assert_eq!(after_status.available, 0);
+    // assert_eq!(after_status.size, 0);
+    let mut conn = pool.get().await.unwrap();
+
+    let new_client_id = cmd("CLIENT")
+        .arg("ID")
+        .query_async::<i64>(&mut conn)
+        .await
+        .unwrap();
+
+    assert_ne!(
+        first_client_id, new_client_id,
+        "the killed redis connection was recycled"
+    );
+}
